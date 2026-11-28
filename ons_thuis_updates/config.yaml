@@ -1,5 +1,5 @@
 name: Ons thuis updates
-version: "1.0.0"
+version: "1.0.1"
 slug: ons_thuis_updates
 description: Haalt gecontroleerde Ons thuis-versies op; installeren blijft via Bijwerken
 url: https://github.com/rdegroot1/ons-thuis-updates

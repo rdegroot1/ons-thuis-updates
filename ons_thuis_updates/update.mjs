@@ -61,6 +61,28 @@ export function createInstaller({addons='/addons',data='/data',preflight=async()
  }
  return {install,recover};
 }
+// Supervisor uses the greatest mtime in the whole local-apps tree as its change marker.
+// A different app with a future timestamp can otherwise hide a changed Ons thuis map.
+export async function nudgeLocalStore(addons='/addons'){
+ let latest=Date.now(),count=0;
+ async function walk(dir){for(const entry of await fs.readdir(dir,{withFileTypes:true})){if(++count>100000)throw Error('Te veel bronbestanden om de verversing veilig te controleren.');const file=path.join(dir,entry.name),stat=await fs.lstat(file);if(stat.isSymbolicLink())continue;latest=Math.max(latest,stat.mtimeMs);if(entry.isDirectory())await walk(file);}}
+ await walk(addons);const file=path.join(addons,'ons_thuis','config.yaml');const stat=await fs.lstat(file);if(!stat.isFile()||stat.isSymbolicLink())throw Error('Ons thuis-configuratie is geen gewoon bestand.');
+ const stamp=new Date(latest+2000);await fs.utimes(file,stat.atime,stamp);
+}
+export async function localSourceConfigs(addons='/addons'){
+ const configs=[];let count=0;
+ async function walk(dir){for(const item of await fs.readdir(dir,{withFileTypes:true})){if(++count>100000)throw Error('Te veel lokale appbestanden voor broncontrole.');if(item.name.startsWith('.')||item.name==='rootfs'||item.isSymbolicLink())continue;const file=path.join(dir,item.name);if(item.isDirectory())await walk(file);else if(/^config\.(?:yaml|yml|json)$/.test(item.name)){const stat=await fs.stat(file);if(stat.size>512*1024)continue;const text=await fs.readFile(file,'utf8');let same=false;if(item.name.endsWith('.json')){try{same=JSON.parse(text).slug==='ons_thuis';}catch{}}else same=/^slug:\s*["']?ons_thuis["']?\s*(?:#.*)?$/m.test(text);if(same)configs.push(path.relative(addons,file));}}}
+ await walk(addons);return configs;
+}
+export async function confirmStoreVersion(version,{token,fetchImpl=fetch,addons='/addons',nudge=nudgeLocalStore}={}){
+ if(!token)throw Error('Supervisor-toegang ontbreekt.');
+ const request=async(route,method='GET')=>{const response=await fetchImpl('http://supervisor'+route,{method,headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(120000)});const body=await response.json();if(!response.ok||body.result!=='ok')throw Error('Home Assistant bevestigt het verversen van de App Store niet.');return body.data||{};};
+ await request('/store/reload','POST');let info=await request('/addons/local_ons_thuis/info');
+ if(info.version_latest!==version){await nudge(addons);await request('/store/reload','POST');info=await request('/addons/local_ons_thuis/info');}
+ if(info.version_latest!==version)throw Error('Bronversie '+version+' staat op schijf, maar Home Assistant meldt nog nieuwste '+(info.version_latest||'onbekend')+' (geïnstalleerd '+(info.version||'onbekend')+'). Er is nog geen bevestigde update. Controleer het Supervisor-logboek.');
+ if(info.version!==info.version_latest&&(info.update_available===false||info.detached===true))throw Error('Home Assistant ziet nieuwste '+info.version_latest+', maar blokkeert Bijwerken voor de bestaande app. Controleer of de app is losgekoppeld of een update is overgeslagen.');
+ return {installed:info.version,latest:info.version_latest};
+}
 async function run(){
  process.umask(0o077);
  const options=JSON.parse(await fs.readFile('/data/options.json','utf8'));
@@ -77,7 +99,6 @@ async function run(){
  if(!await exists(path.join(repoDir,'.git')))await git(['init']);
  try{await git(['remote','get-url','origin']);await git(['remote','set-url','origin','git@github.com:'+repo+'.git']);}catch{await git(['remote','add','origin','git@github.com:'+repo+'.git']);}
  const installer=createInstaller({preflight:async dir=>{await execFile(process.execPath,['--input-type=module','-e',"await import('./local-server.mjs')"],{cwd:dir,timeout:60000,maxBuffer:1024*1024});}});
- async function reloadStore(){const token=process.env.SUPERVISOR_TOKEN;if(!token)throw Error('Supervisor-toegang ontbreekt.');const response=await fetch('http://supervisor/store/reload',{method:'POST',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(120000)});const body=await response.json();if(!response.ok||body.result!=='ok')throw Error('Bronbestanden staan klaar, maar App Store verversen is niet bevestigd.');}
  while(true){
   try{
    const token=process.env.SUPERVISOR_TOKEN;if(!token)throw Error('Supervisor-toegang ontbreekt.');
@@ -86,9 +107,10 @@ async function run(){
    await installer.recover();await git(['fetch','--depth=1','origin','stable']);
    const commit=(await git(['rev-parse','FETCH_HEAD'])).toString('utf8').trim();if(!/^[a-f0-9]{40}$/.test(commit))throw Error('Ongeldige releaseverwijzing.');
    const manifest=validateManifest(JSON.parse((await git(['show',commit+':release.json'])).toString('utf8')));
+   const configs=await localSourceConfigs();if(configs.length!==1||configs[0]!=='ons_thuis/config.yaml')throw Error('Meerdere of afwijkende Ons thuis-bronbestanden gevonden: '+configs.join(', ')+'. Niets verwijderd; controleer de lokale apps-map.');
    const result=await installer.install(manifest,file=>git(['show',commit+':'+file]));
-   await reloadStore();
-   console.log(result.status==='prepared'?'Versie '+result.version+' staat klaar. Kies in Home Assistant bij Ons thuis: Bijwerken.':'Bronversie '+result.version+' gecontroleerd. Installeren blijft handmatig.');
+   const confirmed=await confirmStoreVersion(result.version,{token});
+   console.log(confirmed.installed===confirmed.latest?'Home Assistant bevestigt: Ons thuis '+confirmed.installed+' is geïnstalleerd en actueel.':'Home Assistant bevestigt: geïnstalleerd '+confirmed.installed+', nieuwste '+confirmed.latest+'. Kies bij de bestaande Ons thuis-app: Bijwerken.');
   }catch(error){
    // Child-process errors can include key paths and repository details; never log credentials or stderr.
    console.error(error?.code||error?.killed?'Ophalen of controle mislukt. Controleer de alleen-lezen deploy key en de bestaande lokale app; er is geen installatie uitgevoerd.':String(error.message||'Updatecontrole mislukt.'));

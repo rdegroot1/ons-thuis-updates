@@ -36,6 +36,16 @@ Een onderbroken mapwissel wordt bij de volgende controle herkend. Ontbreekt alle
 
 Is een geïnstalleerde dashboardversie defect, stop Ons thuis en herstel de eerder gemaakte Home Assistant-back-up. Start niet zowel een lokale als een tweede repository-installatie: dat kan dubbele geplande acties geven. Als terugval kun je ook het bekende Dropbox-pakket als bronbestanden terugzetten en de bestaande app opnieuw bouwen.
 
+## Als Bijwerken grijs blijft
+
+Werk **Ons thuis updates** bij naar **1.0.1** of nieuwer via de App Store. Laat de dashboard-app en beide gegevensopslagen geïnstalleerd. De SSH-sleutel hoeft niet opnieuw te worden aangemaakt. Start de update-app en lees de laatste melding:
+
+- `Home Assistant bevestigt: geïnstalleerd 0.27.32, nieuwste 0.27.34`: de nieuwe versie is werkelijk door Supervisor herkend. Sluit een al open updatevenster en open de bestaande Ons thuis-app opnieuw.
+- `Bronversie ... maar Home Assistant meldt nog nieuwste ...`: de bronbestanden zijn klaar, maar de App Store heeft ze nog niet erkend. Deel deze status en de relevante fout uit het Supervisor-logboek; ga niet verwijderen of opnieuw installeren.
+- `Meerdere of afwijkende Ons thuis-bronbestanden`: er is bijvoorbeeld nog een kopie van een oude bronmap. Verwijder niet blind een map; controleer eerst welke bron de bestaande app gebruikt.
+
+De reparatie raakt geen contacten, agenda, instellingen of andere appgegevens aan.
+
 ## Controle
 
 `node --test tests/*.test.mjs` controleert bestandshashes, geblokkeerde paden, downgrades, importfouten, reservekopie, behoud van appgegevens, symlinks en onderbroken mapwissels. De echte Home Assistant-installatie is niet vanuit de ontwikkelomgeving benaderbaar; de eenmalige lokale aansluiting is nog nodig.
