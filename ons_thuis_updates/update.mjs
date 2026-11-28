@@ -1,3 +1,5 @@
+import http from 'node:http';
+import {createUpdateStatus} from './status-api.mjs';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {execFile as execFileCb} from 'node:child_process';
@@ -99,7 +101,11 @@ async function run(){
  if(!await exists(path.join(repoDir,'.git')))await git(['init']);
  try{await git(['remote','get-url','origin']);await git(['remote','set-url','origin','git@github.com:'+repo+'.git']);}catch{await git(['remote','add','origin','git@github.com:'+repo+'.git']);}
  const installer=createInstaller({preflight:async dir=>{await execFile(process.execPath,['--input-type=module','-e',"await import('./local-server.mjs')"],{cwd:dir,timeout:60000,maxBuffer:1024*1024});}});
+ let wake=null;const status=createUpdateStatus({wake:()=>wake?.()});
+ const statusServer=http.createServer(async(req,res)=>{try{const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>100){res.writeHead(413);res.end();return;}chunks.push(c);}const response=await status.handle(new Request('http://helper'+req.url,{method:req.method,headers:req.headers,...(req.method==='POST'?{body:Buffer.concat(chunks)}:{})}));res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(503);res.end();}});
+ statusServer.listen(8098,'0.0.0.0');
  while(true){
+  status.start();
   try{
    const token=process.env.SUPERVISOR_TOKEN;if(!token)throw Error('Supervisor-toegang ontbreekt.');
    const infoResponse=await fetch('http://supervisor/addons/local_ons_thuis/info',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
@@ -109,13 +115,15 @@ async function run(){
    const manifest=validateManifest(JSON.parse((await git(['show',commit+':release.json'])).toString('utf8')));
    const configs=await localSourceConfigs();if(configs.length!==1||configs[0]!=='ons_thuis/config.yaml')throw Error('Meerdere of afwijkende Ons thuis-bronbestanden gevonden: '+configs.join(', ')+'. Niets verwijderd; controleer de lokale apps-map.');
    const result=await installer.install(manifest,file=>git(['show',commit+':'+file]));
-   const confirmed=await confirmStoreVersion(result.version,{token});
+   status.prepared(result.version);
+   const confirmed=await confirmStoreVersion(result.version,{token});status.confirm(confirmed);
    console.log(confirmed.installed===confirmed.latest?'Home Assistant bevestigt: Ons thuis '+confirmed.installed+' is geïnstalleerd en actueel.':'Home Assistant bevestigt: geïnstalleerd '+confirmed.installed+', nieuwste '+confirmed.latest+'. Kies bij de bestaande Ons thuis-app: Bijwerken.');
   }catch(error){
+   status.fail();
    // Child-process errors can include key paths and repository details; never log credentials or stderr.
    console.error(error?.code||error?.killed?'Ophalen of controle mislukt. Controleer de alleen-lezen deploy key en de bestaande lokale app; er is geen installatie uitgevoerd.':String(error.message||'Updatecontrole mislukt.'));
   }
-  await new Promise(resolve=>setTimeout(resolve,interval*60000));
+  if(!status.requested)await new Promise(resolve=>{const timer=setTimeout(()=>{wake=null;resolve();},interval*60000);wake=()=>{clearTimeout(timer);wake=null;resolve();};if(status.requested)wake();});
  }
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))run().catch(()=>{console.error('Update-app kon niet starten. Controleer de configuratie.');process.exitCode=1;});

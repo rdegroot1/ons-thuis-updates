@@ -49,3 +49,7 @@ De reparatie raakt geen contacten, agenda, instellingen of andere appgegevens aa
 ## Controle
 
 `node --test tests/*.test.mjs` controleert bestandshashes, geblokkeerde paden, downgrades, importfouten, reservekopie, behoud van appgegevens, symlinks en onderbroken mapwissels. De echte Home Assistant-installatie is niet vanuit de ontwikkelomgeving benaderbaar; de eenmalige lokale aansluiting is nog nodig.
+
+## Updateoverzicht in het dashboard
+
+Vanaf dashboard 0.27.38 en update-app 1.0.2 toont Instellingen → Updates de voorbereiding en versiebevestiging. **Controleren** vraagt een nieuwe broncontrole aan. **Installeren in Home Assistant** opent de bestaande appinformatie; installeren en een eventuele back-up blijven daar handmatig. De interne statusverbinding publiceert geen hostpoort en geeft geen sleutels of inloggegevens terug. Werk de update-app één keer bij naar 1.0.2 om deze controleknop te gebruiken.
