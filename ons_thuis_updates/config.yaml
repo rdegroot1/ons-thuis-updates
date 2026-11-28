@@ -1,0 +1,21 @@
+name: Ons thuis updates
+version: "1.0.0"
+slug: ons_thuis_updates
+description: Haalt gecontroleerde Ons thuis-versies op; installeren blijft via Bijwerken
+url: https://github.com/rdegroot1/ons-thuis-updates
+arch:
+  - amd64
+startup: application
+boot: auto
+init: false
+hassio_api: true
+hassio_role: manager
+map:
+  - type: addons
+    read_only: false
+options:
+  repository: rdegroot1/ons-thuis
+  interval_minutes: 60
+schema:
+  repository: match(^[A-Za-z0-9-]+/[A-Za-z0-9_-]+$)
+  interval_minutes: int(15,1440)
